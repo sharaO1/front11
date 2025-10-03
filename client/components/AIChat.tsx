@@ -22,12 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/stores/authStore";
-
-type ChatMessage = {
-  id: string;
-  role: "user" | "ai";
-  text: string;
-};
+import { useChatStore, ChatMessage } from "@/stores/chatStore";
 
 function formatMessage(t: string): string {
   if (!t) return "";
@@ -139,7 +134,9 @@ export default function AIChat({
     ],
     [],
   );
-  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
+  const messages = useChatStore((s) => s.messages);
+  const setStoreMessages = useChatStore((s) => s.setMessages);
+  const replaceMessages = useChatStore((s) => s.replaceMessages);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
@@ -158,9 +155,19 @@ export default function AIChat({
     scrollToBottom(true);
   }, [messages, isTyping, scrollToBottom, isFullScreen]);
 
-  // Always reset conversation when component mounts (e.g., after page refresh)
+  // Initialize store with welcome message if empty
   useEffect(() => {
-    tryResetBackend(accessToken);
+    if (!messages || messages.length === 0) {
+      replaceMessages(initialMessages);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Reset backend conversation only when starting fresh (no prior messages)
+  useEffect(() => {
+    if (!messages || messages.length <= 1) {
+      tryResetBackend(accessToken);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -170,7 +177,7 @@ export default function AIChat({
 
   const clearChat = useCallback(async () => {
     // Reset UI immediately
-    setMessages(
+    replaceMessages(
       initialMessages.map((m) => ({ ...m, id: `welcome-${Date.now()}` })),
     );
     setInput("");
@@ -191,13 +198,13 @@ export default function AIChat({
     async (fullText: string) => {
       setIsTyping(true);
       const id = `ai-${Date.now()}`;
-      setMessages((prev) => [...prev, { id, role: "ai", text: "" }]);
+      setStoreMessages((prev) => [...prev, { id, role: "ai", text: "" }]);
 
       await new Promise<void>((resolve) => {
         let i = 0;
         const interval = setInterval(() => {
           i += 1;
-          setMessages((prev) =>
+          setStoreMessages((prev) =>
             prev.map((m) =>
               m.id === id ? { ...m, text: fullText.slice(0, i) } : m,
             ),
@@ -228,7 +235,7 @@ export default function AIChat({
         text: content,
       };
       const aiId = `ai-${Date.now()}`;
-      setMessages((prev) => [
+      setStoreMessages((prev) => [
         ...prev,
         userMsg,
         { id: aiId, role: "ai", text: "" },
@@ -268,7 +275,7 @@ export default function AIChat({
                 const { done, value } = await reader.read();
                 if (done) break;
                 acc += decoder.decode(value, { stream: true });
-                setMessages((prev) =>
+                setStoreMessages((prev) =>
                   prev.map((m) => (m.id === aiId ? { ...m, text: acc } : m)),
                 );
                 scrollToBottom(true);
@@ -293,7 +300,7 @@ export default function AIChat({
                 textResp = await res.text();
               }
               if (typeof textResp === "string" && textResp.length > 0) {
-                setMessages((prev) =>
+                setStoreMessages((prev) =>
                   prev.map((m) =>
                     m.id === aiId ? { ...m, text: textResp } : m,
                   ),
@@ -310,7 +317,7 @@ export default function AIChat({
         }
 
         if (!success) {
-          setMessages((prev) =>
+          setStoreMessages((prev) =>
             prev.map((m) =>
               m.id === aiId
                 ? {
@@ -464,7 +471,7 @@ export default function AIChat({
                 <div className="h-2 bg-gradient-to-b from-transparent to-black/0 dark:to-white/0" />
                 <div
                   ref={listRef}
-                  className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-[70px] space-y-3 bg-gradient-to-b from-white to-gray-50 dark:from-gray-900 dark:to-gray-950"
+                  className="flex-1 overflow-y-auto overscroll-contain pt-[76px] px-[11px] pb-0 space-y-3 bg-gradient-to-b from-white to-gray-50 dark:from-gray-900 dark:to-gray-950"
                   onWheel={(e) => e.stopPropagation()}
                   onTouchMove={(e) => e.stopPropagation()}
                 >
